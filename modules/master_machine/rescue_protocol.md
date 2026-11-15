@@ -40,7 +40,7 @@ IMU 三轴顺序与项目 `attitude_t` 中的 XYZ 顺序相同；加速度和角
 
 遥测帧时间戳表示本次快照的打包时间。左右轮距离是从下位机启动起累计的里程，直行前进为正，重启后归零。左右轮速度单位为 mm/s，前进为正。里程计位置初始为零，`x` 初始朝向为正方向，`y` 向底盘右侧为正；`yaw_rad` 逆时针为正。
 
-控制量中 `vx` 前进为正、`vy` 向底盘右侧为正、`wz` 逆时针为正。`chassis_mode`：`0=CHASSIS_ZERO_FORCE`、`1=CAHSSIS_MOVE`；`claw_mode`：`0=CLAW_ZERO_POS`、`1=CLAW_LOCK`、`2=CLAW_RELEASE`；`camera_pos`：`0=CAMERA_ZERO_POS`、`1=CAMERA_LOAD`。下位机会拒绝长度不符、校验失败、非有限浮点数或无效模式值的控制帧。
+控制量中 `vx` 前进为正、`vy` 向底盘右侧为正、`wz` 逆时针为正。`chassis_mode`：`0=CHASSIS_ZERO_FORCE`、`1=CHASSIS_MOVE`；`claw_mode`：`0=CLAW_ZERO_POS`、`1=CLAW_LOCK`、`2=CLAW_RELEASE`；`camera_pos`：`0=CAMERA_ZERO_POS`、`1=CAMERA_LOAD`。下位机会拒绝长度不符、校验失败、非有限浮点数或无效模式值的控制帧。
 
 `online_flags`：bit 0 表示近 200 ms 内收到有效上位机控制帧；bit 1 表示遥控器在线（仅在编译启用遥控器模式时使用）。
 

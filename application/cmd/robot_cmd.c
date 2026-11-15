@@ -80,7 +80,7 @@ static void RemoteControlSet()
     chassis_cmd_send.vx = 40.0f * (float)rc_data[TEMP].rc.rocker_r1;
     chassis_cmd_send.vy = 0.0f;
     chassis_cmd_send.wz = 10.0f * (float)rc_data[TEMP].rc.rocker_r_;
-    chassis_cmd_send.chassis_mode = CAHSSIS_MOVE;
+    chassis_cmd_send.chassis_mode = CHASSIS_MOVE;
 
     // 右侧开关向上控制夹爪闭合.
     if (switch_is_up(rc_data[TEMP].rc.switch_right))
@@ -108,7 +108,7 @@ static void WheelPIDTestSet()
     if (elapsed >= 3000U && elapsed < 4000U)
     {
         chassis_cmd_send.vx = -500.0f;
-        chassis_cmd_send.chassis_mode = CAHSSIS_MOVE;
+        chassis_cmd_send.chassis_mode = CHASSIS_MOVE;
     }
     else
     {

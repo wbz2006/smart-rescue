@@ -87,7 +87,7 @@ typedef enum
 typedef enum
 {
     CHASSIS_ZERO_FORCE = 0,    // 电流零输入
-    CAHSSIS_MOVE,
+    CHASSIS_MOVE,
 } chassis_mode_e;
 
 // 云台模式设置

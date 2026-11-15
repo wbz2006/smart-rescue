@@ -73,7 +73,7 @@ static uint8_t DecodeRescueControl(const Rescue_Frame_s *frame)
 
     memcpy(&candidate, frame->payload, sizeof(candidate));
     if (!isfinite(candidate.vx_mm_s) || !isfinite(candidate.vy_mm_s) ||
-        !isfinite(candidate.wz_rad_s) || candidate.chassis_mode > CAHSSIS_MOVE ||
+        !isfinite(candidate.wz_rad_s) || candidate.chassis_mode > CHASSIS_MOVE ||
         candidate.claw_mode > CLAW_RELEASE || candidate.camera_pos > CAMERA_LOAD)
         return 0U;
 
