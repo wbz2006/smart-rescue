@@ -93,7 +93,7 @@ typedef enum
 // 云台模式设置
 typedef enum
 {
-    CLAW_ZERO_POS = 0,
+    CLAW_ZERO_POS,
     CLAW_LOCK,
     CLAW_RELEASE,
 } claw_mode_e;

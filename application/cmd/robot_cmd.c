@@ -72,7 +72,7 @@ static void RemoteControlSet()
         chassis_cmd_send.vy = 0.0f;
         chassis_cmd_send.wz = 0.0f;
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
-        gimbal_cmd_send.claw_mode = CLAW_RELEASE;
+        gimbal_cmd_send.claw_mode = CLAW_ZERO_POS;
         return;
     }
 
@@ -84,9 +84,11 @@ static void RemoteControlSet()
 
     // 右侧开关向上控制夹爪闭合.
     if (switch_is_up(rc_data[TEMP].rc.switch_right))
-        gimbal_cmd_send.claw_mode = CLAW_RELEASE;
+        gimbal_cmd_send.claw_mode = CLAW_ZERO_POS;
     else if (switch_is_mid(rc_data[TEMP].rc.switch_right))
         gimbal_cmd_send.claw_mode = CLAW_LOCK;
+    else if (switch_is_down(rc_data[TEMP].rc.switch_right))
+        gimbal_cmd_send.claw_mode = CLAW_RELEASE;
 
 }
 #endif

@@ -7,7 +7,7 @@
 #include "bmi088.h"
 
 static attitude_t *gimba_IMU_data; // 云台IMU数据
-static ServoInstance *claw , *camera;
+static ServoInstance *right_claw , *left_claw,  *camera;
 
 static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd)
 static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
@@ -25,14 +25,21 @@ static void ClawSetMode(claw_mode_e mode)
 
     switch (mode)
     {
-    case CLAW_LOCK:
-        ServoSetAngle(claw, 80.0f);
+    case CLAW_ZERO_POS:
+        ServoSetAngle(right_claw, 89.0f);
+        ServoSetAngle(left_claw, 101.0f);
         break;
     case CLAW_RELEASE:
-        ServoSetAngle(claw, 180.0f);
+        ServoSetAngle(right_claw, 155.0f);
+        ServoSetAngle(left_claw, 35.0f);
+        break;
+    case CLAW_LOCK:
+        ServoSetAngle(right_claw, 137.0f);
+        ServoSetAngle(left_claw, 60.0f);
         break;
     default:
-        ServoSetAngle(claw, 180.0f);
+        ServoSetAngle(right_claw, 137.0f);
+        ServoSetAngle(left_claw, 60.0f);
         return;
     }
 
@@ -64,13 +71,23 @@ static void CameraSetMode(camera_pos_e mode)
 void GimbalInit()
 {   
     gimba_IMU_data = INS_Init(); // IMU先初始化,获取姿态数据指针赋给yaw电机的其他数据来源
-    Servo_Init_Config_s claw_config = {
+    Servo_Init_Config_s right_claw_config = {
         .servo_type = PWM_Servo,
         .servo_id = 0,
-        .initial_angle = 90.0f,
+        .initial_angle = 89.0f,
         .pwm_init_config = {
             .htim = &htim1,
             .channel = TIM_CHANNEL_3,
+            .period = 0.02f,     // 20 ms，即 50 Hz
+        },
+    };
+    Servo_Init_Config_s left_claw_config = {
+        .servo_type = PWM_Servo,
+        .servo_id = 1,
+        .initial_angle = 101.0f,
+        .pwm_init_config = {
+            .htim = &htim1,
+            .channel = TIM_CHANNEL_1,
             .period = 0.02f,     // 20 ms，即 50 Hz
         },
     };
@@ -79,12 +96,13 @@ void GimbalInit()
         .servo_id = 1,
         .initial_angle = 90.0f,
         .pwm_init_config = {
-            .htim = &htim1,
-            .channel = TIM_CHANNEL_1,
+            .htim = &htim2,
+            .channel = TIM_CHANNEL_3,
             .period = 0.02f,     // 20 ms，即 50 Hz
         },
     };
-    claw = ServoInit(&claw_config);
+    right_claw = ServoInit(&right_claw_config);
+    left_claw = ServoInit(&left_claw_config);
     camera = ServoInit(&camera_config);
 
     gimbal_pub = PubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
