@@ -56,7 +56,7 @@ static void CameraSetMode(camera_pos_e mode)
     switch (mode)
     {
     case CAMERA_LOAD:
-        ServoSetAngle(camera, 0.0f);
+        ServoSetAngle(camera, 45.0f);
         break;
     case CAMERA_ZERO_POS:
         ServoSetAngle(camera, 90.0f);

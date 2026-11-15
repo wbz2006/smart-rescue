@@ -90,6 +90,10 @@ static void RemoteControlSet()
     else if (switch_is_down(rc_data[TEMP].rc.switch_right))
         gimbal_cmd_send.claw_mode = CLAW_RELEASE;
 
+    if (switch_is_up(rc_data[TEMP].rc.switch_left))
+        gimbal_cmd_send.camera_pos = CAMERA_ZERO_POS;
+    else if (switch_is_mid(rc_data[TEMP].rc.switch_left))
+        gimbal_cmd_send.camera_pos = CAMERA_LOAD;
 }
 #endif
 
