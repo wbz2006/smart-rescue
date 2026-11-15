@@ -48,7 +48,7 @@ IMU 三轴顺序与项目 `attitude_t` 中的 XYZ 顺序相同；加速度和角
 
 ## 控制源与超时
 
-`application/robot_def.h` 默认启用 `AUTO_CONTROL`。上位机每 10 ms 发送完整控制帧，下位机收到有效帧后更新统一的 `Rescue_Control_s`；控制任务读取最新值。控制帧超过 200 ms 未更新时，下位机将底盘切换到 `CHASSIS_ZERO_FORCE`。需要用遥控器调试时，关闭 `AUTO_CONTROL` 并启用 `REMOTE_CONTROL`。
+`application/robot_def.h` 默认启用 `AUTO_CONTROL`。上位机每 10 ms 发送完整控制帧，下位机收到有效帧后更新统一的 `Rescue_Control_s`；控制任务读取最新值。控制帧超过 200 ms 未更新时，下位机将底盘切换到 `CHASSIS_ZERO_FORCE`，夹爪切换到 `CLAW_RELEASE`；上电尚未收到有效控制帧时，夹爪保持 `CLAW_ZERO_POS`。需要用遥控器调试时，关闭 `AUTO_CONTROL` 并启用 `REMOTE_CONTROL`。
 
 ## 上位机应用映射与接口边界
 

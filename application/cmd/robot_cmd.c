@@ -127,14 +127,17 @@ static void WheelPIDTestSet()
 #ifdef AUTO_CONTROL
 static void AutoControlSet()
 {
+    uint8_t control_received = RescueGetControl(&host_control);
 
-    if (!RescueControlIsOnline() || !RescueGetControl(&host_control))
+    if (!RescueControlIsOnline() || !control_received)
     {
         chassis_cmd_send.vx = 0.0f;
         chassis_cmd_send.vy = 0.0f;
         chassis_cmd_send.wz = 0.0f;
         chassis_cmd_send.chassis_mode = CHASSIS_ZERO_FORCE;
         chassis_cmd_send.metric_mode = 1U;
+        if (control_received)
+            gimbal_cmd_send.claw_mode = CLAW_RELEASE;
         robot_state = START_LOCK;
         return;
     }
