@@ -15,7 +15,36 @@
 static char scope_buffer[DAP_SCOPE_BUF_SIZE];
 static char names_cache[DAP_SCOPE_NAMES_MAX + 1U];
 static uint8_t scope_initialized;
-static uint16_t frame_count;
+static uint32_t last_metadata_us;
+static uint32_t control_buffer[16];
+static uint8_t control_initialized;
+static uint32_t sample_hz = DAP_SCOPE_BASE_HZ;
+static uint32_t sample_phase;
+
+uint8_t dap_scope_should_sample(void)
+{
+    uint32_t command[2];
+    if (!control_initialized)
+    {
+        SEGGER_RTT_ConfigDownBuffer(DAP_SCOPE_CONTROL_CH, "DAPScopeCtl", control_buffer,
+                                    sizeof(control_buffer), SEGGER_RTT_MODE_NO_BLOCK_SKIP);
+        control_initialized = 1U;
+    }
+    while (SEGGER_RTT_Read(DAP_SCOPE_CONTROL_CH, command, sizeof(command)) == sizeof(command))
+    {
+        if ((command[0] == 0x31524353U) && (command[1] >= 1U) && (command[1] <= DAP_SCOPE_BASE_HZ))
+        {
+            sample_hz = command[1];
+            sample_phase = 0U;
+            names_cache[0] = '\0';
+        }
+    }
+    sample_phase += sample_hz;
+    if (sample_phase < DAP_SCOPE_BASE_HZ)
+        return 0U;
+    sample_phase -= DAP_SCOPE_BASE_HZ;
+    return 1U;
+}
 
 static void send_metadata(uint8_t field_count, const char *names)
 {
@@ -54,6 +83,7 @@ void dap_scope_plot(uint8_t field_count, const char *names, const float *values)
         scope_initialized = 1U;
     }
 
+    timestamp = DAP_SCOPE_TIME_US();
     if (strncmp(names_cache, names, DAP_SCOPE_NAMES_MAX) != 0)
     {
         names_length = strlen(names);
@@ -63,15 +93,14 @@ void dap_scope_plot(uint8_t field_count, const char *names, const float *values)
         }
         memcpy(names_cache, names, names_length + 1U);
         send_metadata(field_count, names_cache);
-        frame_count = 0U;
+        last_metadata_us = timestamp;
     }
-    else if (++frame_count >= DAP_SCOPE_META_INTERVAL)
+    else if ((uint32_t)(timestamp - last_metadata_us) >= DAP_SCOPE_META_INTERVAL_US)
     {
         send_metadata(field_count, names_cache);
-        frame_count = 0U;
+        last_metadata_us = timestamp;
     }
 
-    timestamp = DAP_SCOPE_TIME_US();
     memcpy(frame, &timestamp, sizeof(timestamp));
     memcpy(frame + sizeof(timestamp), values, field_count * sizeof(float));
     SEGGER_RTT_Write(DAP_SCOPE_RTT_CH, frame,

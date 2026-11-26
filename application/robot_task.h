@@ -15,6 +15,7 @@
 #include "buzzer.h"
 
 #include "bsp_log.h"
+#include "dap_scope.h"
 
 osThreadId insTaskHandle;
 osThreadId robotTaskHandle;
@@ -60,6 +61,17 @@ __attribute__((noreturn)) void StartINSTASK(void const *argument)
         // 1kHz
         ins_start = DWT_GetTimeline_ms();
         INS_Task();
+        if (dap_scope_should_sample())
+        {
+            const attitude_t *imu = INS_GetData();
+            const float gyro_x = imu->Gyro[0];
+            const float gyro_y = imu->Gyro[1];
+            const float gyro_z = imu->Gyro[2];
+            const float accel_x = imu->Accel[0];
+            const float accel_y = imu->Accel[1];
+            const float accel_z = imu->Accel[2];
+            SCOPE_PLOT(gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z);
+        }
         ins_dt = DWT_GetTimeline_ms() - ins_start;
         if (ins_dt > 1)
             LOGERROR("[freeRTOS] INS Task is being DELAY! dt = [%f]", &ins_dt);

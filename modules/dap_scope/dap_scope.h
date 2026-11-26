@@ -4,12 +4,15 @@
 #include <stdint.h>
 
 #define DAP_SCOPE_RTT_CH 1U
-#define DAP_SCOPE_BUF_SIZE 1024U
-#define DAP_SCOPE_META_INTERVAL 250U
+#define DAP_SCOPE_CONTROL_CH 1U
+#define DAP_SCOPE_BASE_HZ 1000U
+#define DAP_SCOPE_BUF_SIZE 4096U
+#define DAP_SCOPE_META_INTERVAL_US 250000U
 #define DAP_SCOPE_MAX_FIELDS 8U
 #define DAP_SCOPE_NAMES_MAX 200U
 
 void dap_scope_plot(uint8_t field_count, const char *names, const float *values);
+uint8_t dap_scope_should_sample(void);
 
 #define DAP_SCOPE_CAT_(a, b) a##b
 #define DAP_SCOPE_CAT(a, b) DAP_SCOPE_CAT_(a, b)
