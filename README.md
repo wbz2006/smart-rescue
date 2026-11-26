@@ -256,7 +256,9 @@ app、module和bsp都有相应的rtos任务。其中bsp为创建任务提供了�
 
 #### STM32H723 DAPLink 波形采集
 
-工程已集成 `modules/dap_scope`，通过 RTT 通道 1 输出底盘左右轮速度 PID 的目标值和反馈值；通道 0 保留给 RTT 日志。DAPScope 时间戳从 `SystemCoreClock` 配置的 DWT 计数器读取，适配当前 H723 的 240 MHz 核心时钟。
+已提供 **DAPScope Studio** 桌面上位机：双击桌面或本工程目录中的同名快捷方式，点击连接即可采集；共享服务自动启动，无需手动打开终端。界面支持 1–1000 Hz 在线输出频率调节、通道开关、实时值、暂停显示与 CSV 录制。INS 任务保持 1 kHz，仅调整发送样本频率。使用说明位于 D:/Main_FIles/free-deng/daplink-jscope/docs/studio-user-guide.md。
+
+工程已集成 `modules/dap_scope`，当前通过 RTT 通道 1 以 1 kHz 输出 BMI088 的三轴角速度和三轴加速度，便于在空板上验证采集链路；通道 0 保留给 RTT 日志。需要 BMI088 已连接并成功初始化。DAPScope 时间戳从 `SystemCoreClock` 配置的 DWT 计数器读取，适配当前 H723 的 240 MHz 核心时钟。
 
 编译并运行固件后，在上位机项目 `daplink-jscope/host` 中运行：
 
@@ -264,7 +266,28 @@ app、module和bsp都有相应的rtos任务。其中bsp为创建任务提供了�
 python -m daplink_jscope -t stm32h723xx --clock 1000000 --search-range 0x24000000,0x20000
 ```
 
-范围对应本工程链接脚本中的 D1 SRAM（`.bss` 所在区）。如需关闭底盘采样，可在构建参数中定义 `CHASSIS_SCOPE_ENABLE=0`。
+范围对应本工程链接脚本中的 D1 SRAM（`.bss` 所在区）。
+
+如果需要让 VS Code 调试和 DAPScope 同时使用同一支 DAPLink，先启动 pyOCD 远程探针服务，让两个客户端通过 TCP 共享一个底层 USB 会话：
+
+```powershell
+cd D:\Main_FIles\free-deng\daplink-jscope\host
+python -m daplink_jscope.pyocd_server server -u 3f858352 -p 5555
+```
+
+该入口使用 HID，启用延迟传输并将并行包数限制为 4。共享服务串行执行完整探针请求，且按客户端管理连接与锁，避免并发访问破坏传输队列，或关闭波形窗口时断开其他调试客户端。共享服务只启动一个实例；若探针超时后连设备信息也无法读取，需要将探针和目标板完全断电后重新连接。
+
+保持该窗口运行，在另一个窗口使用 `remote:localhost` 打开波形并记录 CSV：
+
+```powershell
+python -m daplink_jscope -t stm32h723xx -u remote:localhost --clock 1000000 --search-range 0x24000000,0x20000 --csv imu.csv
+```
+
+当前 Horco/H723 实测原始内存吞吐约 39 KB/s（原设置约 15–18 KB/s）。六路 1 kHz 固件在打开波形和保持 GDB 连接的 60 秒测试中，平均接收约 996 组/秒，界面约 62 次刷新/秒；记录仍有少量较长采样间隔，不能视为无丢帧保证。GUI 与 USB 采集分进程运行，CSV 记录完整收到的数据，绘图仅保留当前时间窗并按屏幕分辨率抽点。详细结果见本地 `build/imu_1khz_shared_result.json` 和 `build/ui_1khz_shared_profile.json`。
+
+VS Code 中选择 `DAPLink: shared pyOCD launch` 或 `DAPLink: shared pyOCD attach`。这两个配置也使用 `remote:localhost`，因此不会再次直接打开 USB 探针。
+
+pyOCD 0.46 的两个远程客户端会各自缓存 DP SELECT 和 MEM-AP CSW，另一客户端切换访问端口或读写宽度后，缓存可能与硬件不一致，导致读错数据或访问故障。采集程序在使用 `remote:` 时自动加载 `daplink_jscope/pyocd_shared.py`；上述 VS Code 配置通过 `--script` 加载同一兼容脚本。两端均使用 `resume_on_disconnect=false`，避免一个会话退出时关闭另一个会话仍在使用的调试模块。修改这些设置后需要重新启动调试和采集进程。
 
 ## 如何使用本框架
 

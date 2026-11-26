@@ -38,6 +38,40 @@
             "showDevDebugOutput": "none"
         },
         {
+            "name": "DAPLink: shared pyOCD launch",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Basic_Framework_MC02.elf",
+            "request": "launch",
+            "type": "cortex-debug",
+            "servertype": "pyocd",
+            "serverpath": "pyocd",
+            "overrideGDBServerStartedRegex": "GDB server (started|listening) (at|on) port",
+            "serverArgs": ["-u", "remote:localhost", "-f", "1000000", "-M", "attach", "--script", "D:/Main_FIles/free-deng/daplink-jscope/host/daplink_jscope/pyocd_shared.py", "-O", "resume_on_disconnect=false"],
+            "targetId": "stm32h723xx",
+            "svdFile": "${workspaceFolder}/STM32H723.svd",
+            "runToEntryPoint": "main",
+            "preLaunchTask": "Build",
+            "showDevDebugOutput": "none",
+            "liveWatch": {
+                "enabled": true,
+                "samplesPerSecond": 4
+            }
+        },
+        {
+            "name": "DAPLink: shared pyOCD attach",
+            "cwd": "${workspaceFolder}",
+            "executable": "${workspaceFolder}/build/Basic_Framework_MC02.elf",
+            "request": "attach",
+            "type": "cortex-debug",
+            "servertype": "pyocd",
+            "serverpath": "pyocd",
+            "overrideGDBServerStartedRegex": "GDB server (started|listening) (at|on) port",
+            "serverArgs": ["-u", "remote:localhost", "-f", "1000000", "-M", "attach", "--script", "D:/Main_FIles/free-deng/daplink-jscope/host/daplink_jscope/pyocd_shared.py", "-O", "resume_on_disconnect=false"],
+            "targetId": "stm32h723xx",
+            "svdFile": "${workspaceFolder}/STM32H723.svd",
+            "showDevDebugOutput": "none"
+        },
+        {
             "name": "J-Link: launch",
             "cwd": "${workspaceFolder}",
             "executable": "${workspaceFolder}/build/Basic_Framework_MC02.elf",
