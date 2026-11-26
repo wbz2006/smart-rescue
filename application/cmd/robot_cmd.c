@@ -32,7 +32,9 @@ static RC_ctrl_t *rc_data;              // 遥控器数据,初始化时返回
 
 static Publisher_t *gimbal_cmd_pub;            // 云台控制消息发布者
 static Subscriber_t *gimbal_feed_sub;          // 云台反馈信息订阅者
-static Gimbal_Ctrl_Cmd_s gimbal_cmd_send;      // 传递给云台的控制信息
+static Gimbal_Ctrl_Cmd_s gimbal_cmd_send = {
+    .camera_pitch_deg = CAMERA_ZERO_ANGLE,
+};                                               // 传递给云台的控制信息
 static Gimbal_Upload_Data_s gimbal_fetch_data; // 从云台获取的反馈信息
 
 static Robot_Status_e robot_state; // 机器人整体工作状态
@@ -91,9 +93,9 @@ static void RemoteControlSet()
         gimbal_cmd_send.claw_mode = CLAW_RELEASE;
 
     if (switch_is_up(rc_data[TEMP].rc.switch_left))
-        gimbal_cmd_send.camera_pos = CAMERA_ZERO_POS;
+        gimbal_cmd_send.camera_pitch_deg = CAMERA_ZERO_ANGLE;
     else if (switch_is_mid(rc_data[TEMP].rc.switch_left))
-        gimbal_cmd_send.camera_pos = CAMERA_LOAD;
+        gimbal_cmd_send.camera_pitch_deg = CAMERA_LOAD_ANGLE;
 }
 #endif
 
@@ -148,7 +150,7 @@ static void AutoControlSet()
     chassis_cmd_send.chassis_mode = (chassis_mode_e)host_control.chassis_mode;
     chassis_cmd_send.metric_mode = 1U;
     gimbal_cmd_send.claw_mode = (claw_mode_e)host_control.claw_mode;
-    gimbal_cmd_send.camera_pos = (camera_pos_e)host_control.camera_pos;
+    gimbal_cmd_send.camera_pitch_deg = host_control.camera_pitch_deg;
     robot_state = FIRST_NORMAL;
 }
 #endif

@@ -12,7 +12,9 @@ static ServoInstance *right_claw , *left_claw,  *camera;
 static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd)
 static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
 static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态信息
-static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv;         // 来自cmd的控制信息
+static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv = {
+    .camera_pitch_deg = CAMERA_ZERO_ANGLE,
+}; // 来自cmd的控制信息
 
 static BMI088Instance *bmi088; // 云台IMU
 
@@ -46,28 +48,6 @@ static void ClawSetMode(claw_mode_e mode)
     last_mode = mode;
 }
 
-static void CameraSetMode(camera_pos_e mode)
-{
-    static camera_pos_e last_mode = CAMERA_ZERO_POS;
-
-    if (mode == last_mode)
-        return;
-
-    switch (mode)
-    {
-    case CAMERA_LOAD:
-        ServoSetAngle(camera, 45.0f);
-        break;
-    case CAMERA_ZERO_POS:
-        ServoSetAngle(camera, 90.0f);
-        break;
-    default:
-        return;
-    }
-
-    last_mode = mode;
-}
-
 void GimbalInit()
 {   
     gimba_IMU_data = INS_Init(); // IMU先初始化,获取姿态数据指针赋给yaw电机的其他数据来源
@@ -94,7 +74,7 @@ void GimbalInit()
     Servo_Init_Config_s camera_config = {
         .servo_type = PWM_Servo,
         .servo_id = 1,
-        .initial_angle = 90.0f,
+        .initial_angle = CAMERA_ZERO_ANGLE,
         .pwm_init_config = {
             .htim = &htim2,
             .channel = TIM_CHANNEL_3,
@@ -112,11 +92,17 @@ void GimbalInit()
 /* 机器人云台控制核心任务,后续考虑只保留IMU控制,不再需要电机的反馈 */
 void GimbalTask()
 {
+    static uint8_t last_camera_pitch_deg = CAMERA_ZERO_ANGLE;
+
     SubGetMessage(gimbal_sub, &gimbal_cmd_recv);
 
     ClawSetMode(gimbal_cmd_recv.claw_mode);
     
-    CameraSetMode(gimbal_cmd_recv.camera_pos);
+    if (gimbal_cmd_recv.camera_pitch_deg != last_camera_pitch_deg)
+    {
+        ServoSetAngle(camera, (float)gimbal_cmd_recv.camera_pitch_deg);
+        last_camera_pitch_deg = gimbal_cmd_recv.camera_pitch_deg;
+    }
     
     PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);
 }

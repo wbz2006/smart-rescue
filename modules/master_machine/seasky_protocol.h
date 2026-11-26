@@ -16,6 +16,7 @@ typedef enum
 {
     RESCUE_CMD_UP_TELEMETRY = 0x0101,
     RESCUE_CMD_DOWN_CONTROL = 0x0201,
+    RESCUE_CMD_DOWN_CONTROL_PITCH = 0x0202,
 } Rescue_Command_e;
 
 typedef struct

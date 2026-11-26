@@ -67,14 +67,28 @@ static uint8_t DecodeRescueControl(const Rescue_Frame_s *frame)
 {
     Rescue_Control_s candidate;
 
-    if (frame->cmd_id != RESCUE_CMD_DOWN_CONTROL ||
+    if ((frame->cmd_id != RESCUE_CMD_DOWN_CONTROL &&
+         frame->cmd_id != RESCUE_CMD_DOWN_CONTROL_PITCH) ||
         frame->payload_len != sizeof(candidate))
         return 0U;
 
     memcpy(&candidate, frame->payload, sizeof(candidate));
     if (!isfinite(candidate.vx_mm_s) || !isfinite(candidate.vy_mm_s) ||
         !isfinite(candidate.wz_rad_s) || candidate.chassis_mode > CHASSIS_MOVE ||
-        candidate.claw_mode > CLAW_RELEASE || candidate.camera_pos > CAMERA_LOAD)
+        candidate.claw_mode > CLAW_RELEASE)
+        return 0U;
+
+    if (frame->cmd_id == RESCUE_CMD_DOWN_CONTROL)
+    {
+        if (candidate.camera_pitch_deg > CAMERA_LOAD)
+            return 0U;
+        candidate.camera_pitch_deg = candidate.camera_pitch_deg == CAMERA_LOAD
+                                         ? CAMERA_LOAD_ANGLE
+                                         : CAMERA_ZERO_ANGLE;
+    }
+    if (candidate.camera_pitch_deg > 180U ||
+        candidate.camera_pitch_deg < CAMERA_PITCH_MIN_DEG ||
+        candidate.camera_pitch_deg > CAMERA_PITCH_MAX_DEG)
         return 0U;
 
     rescue_control = candidate;
@@ -96,14 +110,17 @@ static void DecodeRescueBuffer(void)
 
         uint16_t cmd_id = (uint16_t)rescue_rx_accum[offset + 4U] |
                           ((uint16_t)rescue_rx_accum[offset + 5U] << 8);
-        if (cmd_id != RESCUE_CMD_DOWN_CONTROL)
+        if (cmd_id != RESCUE_CMD_DOWN_CONTROL &&
+            cmd_id != RESCUE_CMD_DOWN_CONTROL_PITCH)
         {
             ++offset;
             continue;
         }
 
         uint16_t frame_len = RescueProtocolFrameLength(rescue_rx_accum + offset);
-        if (frame_len == 0U)
+        // 两种控制帧均为固定长度，坏 LEN 不能阻塞后续有效帧。
+        if (frame_len != RESCUE_PROTOCOL_HEADER_SIZE + sizeof(Rescue_Control_s) +
+                             RESCUE_PROTOCOL_TAIL_SIZE)
         {
             ++offset;
             continue;

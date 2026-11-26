@@ -3,6 +3,7 @@
 
 #include "bsp_usart.h"
 #include "seasky_protocol.h"
+#include <stddef.h>
 
 #define VISION_RECV_SIZE 18u // 当前为固定值,36字节
 #define VISION_SEND_SIZE 36u
@@ -115,13 +116,14 @@ typedef struct
     float wz_rad_s;
     uint8_t chassis_mode;
     uint8_t claw_mode;
-    uint8_t camera_pos;
+    uint8_t camera_pitch_deg; // 解码后统一为角度；旧 0x0201 的末字节先按档位映射。
 } Rescue_Control_s;
 #pragma pack()
 
 _Static_assert(sizeof(float) == 4U, "rescue protocol requires binary32 floats");
 _Static_assert(sizeof(Rescue_Telemetry_s) == 80U, "update telemetry wire format");
 _Static_assert(sizeof(Rescue_Control_s) == 15U, "update control wire format");
+_Static_assert(offsetof(Rescue_Control_s, camera_pitch_deg) == 14U, "update camera field offset");
 
 /**
  * @brief 调用此函数初始化和视觉的串口通信
