@@ -10,6 +10,7 @@
 #define RESCUE_RECV_SIZE 160u
 #define RESCUE_SEND_SIZE 160u
 #define RESCUE_PERIOD_MS 10U
+#define RESCUE_CONTROL_TIMEOUT_MS 200U
 
 #pragma pack(1)
 typedef enum
@@ -131,6 +132,7 @@ _Static_assert(offsetof(Rescue_Control_s, camera_pitch_deg) == 14U, "update came
  * @param handle 用于和视觉通信的串口handle(C板上一般为USART1,丝印为USART2,4pin)
  */
 Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle);
+void RescueControlInit(UART_HandleTypeDef *_handle);
 
 /**
  * @brief 发送视觉数据
@@ -156,7 +158,7 @@ void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Spee
 void VisionSetAltitude(float yaw, float pitch, float roll);
 
 uint8_t RescueSendFrame(uint16_t cmd_id, uint8_t flags, const void *payload, uint16_t payload_len);
-uint8_t RescueGetControl(Rescue_Control_s *control);
+uint8_t RescueGetControl(Rescue_Control_s *control, uint8_t *received);
 uint8_t RescueControlIsOnline(void);
 
 #endif // !MASTER_PROCESS_H

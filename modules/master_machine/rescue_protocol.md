@@ -1,11 +1,11 @@
 # 上位机—下位机通信协议
 
-本协议使用 USART10 与 Seasky 帧校验方式。下位机每 10 ms 发送一帧完整遥测，上位机也按 10 ms 周期发送一帧完整控制命令；两种方向各使用一个固定结构体，扩展字段时集中修改对应结构体和版本文档。
+本协议使用 Seasky 帧校验方式。USART10 保持原有 115200 双向控制/遥测；USART7 使用 921600 8N1，RX接收相同格式的控制帧，TX保留为调试文本。上位机每 10 ms 发送一帧完整控制命令，下位机仅在 USART10 每 10 ms 发送遥测。
 
 ## 串口参数
 
-- USART10，PE2 为 RX、PE3 为 TX
-- 115200 baud，8 data bits，no parity，1 stop bit，无硬件流控
+- USART10：PE2 为 RX、PE3 为 TX，115200 baud，8 data bits，no parity，1 stop bit，无硬件流控
+- USART7：PE7 为 RX、PE8 为 TX，921600 baud，8 data bits，no parity，1 stop bit，无硬件流控
 - 帧内多字节整数和浮点数均为 little-endian；浮点数为 IEEE-754 binary32
 
 ## 帧格式
@@ -29,9 +29,9 @@
 
 | 方向 | CMD | 名称 | 频率 | payload |
 | --- | ---: | --- | ---: | --- |
-| 下位机 → 上位机 | `0x0101` | 完整遥测 | 100 Hz | `Rescue_Telemetry_s`，共 80 bytes |
-| 上位机 → 下位机 | `0x0201` | 完整控制，兼容旧相机档位 | 100 Hz | `<fffBBB`，共 15 bytes |
-| 上位机 → 下位机 | `0x0202` | 完整控制，相机角度直发 | 100 Hz | `Rescue_Control_s` / `<fffBBB`，共 15 bytes |
+| 下位机 → 上位机 | USART10 `0x0101` | 完整遥测 | 100 Hz | `Rescue_Telemetry_s`，共 80 bytes |
+| 上位机 → 下位机 | USART10/USART7 `0x0201` | 完整控制，兼容旧相机档位 | 100 Hz | `<fffBBB`，共 15 bytes |
+| 上位机 → 下位机 | USART10/USART7 `0x0202` | 完整控制，相机角度直发 | 100 Hz | `Rescue_Control_s` / `<fffBBB`，共 15 bytes |
 
 `Rescue_Telemetry_s` 字段顺序为：`timestamp_ms:uint32`；`accel[3]:float` (m/s²)、`gyro[3]:float` (rad/s)、`roll/pitch/yaw:float` (degree)；`left_wheel_distance_mm`、`right_wheel_distance_mm` (mm)、`left_wheel_speed_mm_s`、`right_wheel_speed_mm_s` (mm/s)；`x_mm`、`y_mm` (mm)、`yaw_rad` (rad)、`vx_mm_s` (mm/s)、`wz_rad_s` (rad/s)；`robot_state`、`chassis_mode`、`online_flags`、`claw_mode:uint8`。该帧完整长度为 90 bytes，100 Hz 时上行约 9000 bytes/s，占 115200 baud、8N1 上行容量约 78%。
 
@@ -64,13 +64,13 @@ IMU 三轴顺序与项目 `attitude_t` 中的 XYZ 顺序相同；加速度和角
 
 ## 控制源与超时
 
-`application/robot_def.h` 默认启用 `AUTO_CONTROL`。上位机每 10 ms 发送一种选定 CMD 的完整控制帧，下位机将新旧帧解码到统一的 `Rescue_Control_s`；控制任务继续在临界区读取完整快照。控制帧超过 200 ms 未更新时，下位机将底盘切换到 `CHASSIS_ZERO_FORCE`，夹爪切换到 `CLAW_RELEASE`，摄像头保持最后有效目标角度；上电尚未收到有效控制帧时，夹爪保持 `CLAW_ZERO_POS`，摄像头保持 `110°`。需要用遥控器调试时，关闭 `AUTO_CONTROL` 并启用 `REMOTE_CONTROL`；左开关上/中对应摄像头 `110°/45°`，下档或遥控掉线保持原目标。
+`application/robot_def.h` 默认启用 `AUTO_CONTROL`。USART7 和 USART10 分别维护最近一次有效控制及其超时；两路同时在线时 USART7 优先，USART7 超过 200 ms 无有效帧时回退到在线的 USART10。两路均超过 200 ms 无有效帧时，下位机将底盘切换到 `CHASSIS_ZERO_FORCE`，夹爪切换到 `CLAW_RELEASE`，摄像头保持最后有效目标角度；上电尚未收到有效控制帧时，夹爪保持 `CLAW_ZERO_POS`，摄像头保持 `110°`。USART7 只接收控制、不发送协议遥测，TX用于串口调试文本。需要用遥控器调试时，关闭 `AUTO_CONTROL` 并启用 `REMOTE_CONTROL`；左开关上/中对应摄像头 `110°/45°`，下档或遥控掉线保持原目标。
 
 ## 上位机应用映射与接口边界
 
 - ROS `linear.x` 以 m/s 表示，映射到 `vx_mm_s` 时乘以 1000；差速底盘的 `vy_mm_s` 固定发送 0。`angular.z` 以 rad/s 表示，直接映射到 `wz_rad_s`，不做缩放或取反。
 - `vx_mm_s` 与 `wz_rad_s` 可同时非零，差速底盘据此执行弧线运动；下位机不做速度/旋转互斥或优先级改写。
-- 控制帧是每 10 ms 发送一次的完整状态快照。串口打开或重连后先发零速度和 `CHASSIS_ZERO_FORCE`；任务条件满足后再发送运行速度。
+- 控制帧是每 10 ms 发送一次的完整状态快照。串口打开或重连后发送零速度 `CHASSIS_MOVE`；松开按键时保持该模式，由底盘速度斜坡减速。断开连接时发送 `CHASSIS_ZERO_FORCE`。
 - `claw_mode`、旧 `camera_pos` 和新 `camera_pitch_deg` 都是持续目标；重复帧保持目标，不代表每帧重启一次舵机动作。相机仅在目标角度发生变化时更新 PWM。
 - 当前协议定义 `0x0201`、`0x0202` 控制帧与 `0x0101` 遥测帧，没有握手、单独 ACK 或安全区到达命令，也没有相机角度反馈。`robot_state` 沿用固件现有机器人工作状态；遥测 `claw_mode` 只表示当前套筒目标模式，不表示舵机或套筒物理到位。
 - 物理落框/抬框与 `claw_mode` 枚举的对应关系、舵机稳定时间及 `camera_pos` 的物理含义，需按机构实测确认；在这些定义补齐前，不将模式值或现有状态解释成动作完成反馈。
@@ -105,7 +105,8 @@ A5 11 00 59 02 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 6E CE 92
 ## 实现位置
 
 - `seasky_protocol.c/.h`：通用帧打包和校验
-- `master_process.c/.h`：USART10 收发、下行控制帧解析
+- `master_process.c/.h`：USART10 收发、USART7 控制接收及优先级仲裁
 - `robot_cmd.c`：统一遥测快照、下行控制接入与发送周期
+- `host_controller/`：WASD 控制程序及 Windows exe 构建脚本
 - `chassis.c`：左右轮里程计反馈
 - `ins_task.c/.h`：惯导数据读取接口

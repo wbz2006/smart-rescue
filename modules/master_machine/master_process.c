@@ -21,9 +21,6 @@ static USARTInstance *vision_usart_instance;
 static Vision_Recv_s recv_data;
 static Vision_Send_s send_data;
 static DaemonInstance *vision_daemon_instance;
-static Rescue_Control_s rescue_control;
-static uint32_t rescue_control_tick;
-static uint8_t rescue_control_received;
 static uint8_t rescue_tx_seq;
 
 void VisionSetFlag(Enemy_Color_e enemy_color, Work_Mode_e work_mode, Bullet_Speed_e bullet_speed)
@@ -60,56 +57,61 @@ static void VisionOfflineCallback(void *id)
 #include "bsp_usart.h"
 
 #define RESCUE_RX_ACCUM_SIZE (RESCUE_RECV_SIZE * 2U)
-static uint8_t rescue_rx_accum[RESCUE_RX_ACCUM_SIZE];
-static uint16_t rescue_rx_accum_len;
-
-static uint8_t DecodeRescueControl(const Rescue_Frame_s *frame)
+typedef struct
 {
-    Rescue_Control_s candidate;
+    USARTInstance *usart_instance;
+    uint8_t rx_accum[RESCUE_RX_ACCUM_SIZE];
+    uint16_t rx_accum_len;
+    Rescue_Control_s control;
+    uint32_t control_tick;
+    uint8_t control_received;
+} Rescue_Control_Channel_s;
 
+static Rescue_Control_Channel_s rescue_uart10_channel;
+static Rescue_Control_Channel_s rescue_uart7_channel;
+
+static uint8_t DecodeRescueControl(const Rescue_Frame_s *frame, Rescue_Control_s *candidate)
+{
     if ((frame->cmd_id != RESCUE_CMD_DOWN_CONTROL &&
          frame->cmd_id != RESCUE_CMD_DOWN_CONTROL_PITCH) ||
-        frame->payload_len != sizeof(candidate))
+        frame->payload_len != sizeof(*candidate))
         return 0U;
 
-    memcpy(&candidate, frame->payload, sizeof(candidate));
-    if (!isfinite(candidate.vx_mm_s) || !isfinite(candidate.vy_mm_s) ||
-        !isfinite(candidate.wz_rad_s) || candidate.chassis_mode > CHASSIS_MOVE ||
-        candidate.claw_mode > CLAW_RELEASE)
+    memcpy(candidate, frame->payload, sizeof(*candidate));
+    if (!isfinite(candidate->vx_mm_s) || !isfinite(candidate->vy_mm_s) ||
+        !isfinite(candidate->wz_rad_s) || candidate->chassis_mode > CHASSIS_MOVE ||
+        candidate->claw_mode > CLAW_RELEASE)
         return 0U;
 
     if (frame->cmd_id == RESCUE_CMD_DOWN_CONTROL)
     {
-        if (candidate.camera_pitch_deg > CAMERA_LOAD)
+        if (candidate->camera_pitch_deg > CAMERA_LOAD)
             return 0U;
-        candidate.camera_pitch_deg = candidate.camera_pitch_deg == CAMERA_LOAD
-                                         ? CAMERA_LOAD_ANGLE
-                                         : CAMERA_ZERO_ANGLE;
+        candidate->camera_pitch_deg = candidate->camera_pitch_deg == CAMERA_LOAD
+                                          ? CAMERA_LOAD_ANGLE
+                                          : CAMERA_ZERO_ANGLE;
     }
-    if (candidate.camera_pitch_deg > 180U ||
-        candidate.camera_pitch_deg < CAMERA_PITCH_MIN_DEG ||
-        candidate.camera_pitch_deg > CAMERA_PITCH_MAX_DEG)
+    if (candidate->camera_pitch_deg > 180U ||
+        candidate->camera_pitch_deg < CAMERA_PITCH_MIN_DEG ||
+        candidate->camera_pitch_deg > CAMERA_PITCH_MAX_DEG)
         return 0U;
 
-    rescue_control = candidate;
-    rescue_control_tick = HAL_GetTick();
-    rescue_control_received = 1U;
     return 1U;
 }
 
-static void DecodeRescueBuffer(void)
+static void DecodeRescueBuffer(Rescue_Control_Channel_s *channel)
 {
     uint16_t offset = 0U;
 
-    while (offset < rescue_rx_accum_len)
+    while (offset < channel->rx_accum_len)
     {
-        while (offset < rescue_rx_accum_len && rescue_rx_accum[offset] != PROTOCOL_CMD_ID)
+        while (offset < channel->rx_accum_len && channel->rx_accum[offset] != PROTOCOL_CMD_ID)
             ++offset;
-        if (rescue_rx_accum_len - offset < 6U)
+        if (channel->rx_accum_len - offset < 6U)
             break;
 
-        uint16_t cmd_id = (uint16_t)rescue_rx_accum[offset + 4U] |
-                          ((uint16_t)rescue_rx_accum[offset + 5U] << 8);
+        uint16_t cmd_id = (uint16_t)channel->rx_accum[offset + 4U] |
+                          ((uint16_t)channel->rx_accum[offset + 5U] << 8);
         if (cmd_id != RESCUE_CMD_DOWN_CONTROL &&
             cmd_id != RESCUE_CMD_DOWN_CONTROL_PITCH)
         {
@@ -117,7 +119,7 @@ static void DecodeRescueBuffer(void)
             continue;
         }
 
-        uint16_t frame_len = RescueProtocolFrameLength(rescue_rx_accum + offset);
+        uint16_t frame_len = RescueProtocolFrameLength(channel->rx_accum + offset);
         // 两种控制帧均为固定长度，坏 LEN 不能阻塞后续有效帧。
         if (frame_len != RESCUE_PROTOCOL_HEADER_SIZE + sizeof(Rescue_Control_s) +
                              RESCUE_PROTOCOL_TAIL_SIZE)
@@ -125,14 +127,21 @@ static void DecodeRescueBuffer(void)
             ++offset;
             continue;
         }
-        if (rescue_rx_accum_len - offset < frame_len)
+        if (channel->rx_accum_len - offset < frame_len)
             break;
 
         Rescue_Frame_s frame;
-        if (RescueProtocolUnpack(rescue_rx_accum + offset, frame_len, &frame))
+        if (RescueProtocolUnpack(channel->rx_accum + offset, frame_len, &frame))
         {
-            if (DecodeRescueControl(&frame))
-                DaemonReload(vision_daemon_instance);
+            Rescue_Control_s candidate;
+            if (DecodeRescueControl(&frame, &candidate))
+            {
+                channel->control = candidate;
+                channel->control_tick = HAL_GetTick();
+                channel->control_received = 1U;
+                if (channel == &rescue_uart10_channel)
+                    DaemonReload(vision_daemon_instance);
+            }
             offset = (uint16_t)(offset + frame_len);
             continue;
         }
@@ -141,9 +150,9 @@ static void DecodeRescueBuffer(void)
 
     if (offset != 0U)
     {
-        rescue_rx_accum_len = (uint16_t)(rescue_rx_accum_len - offset);
-        if (rescue_rx_accum_len != 0U)
-            memmove(rescue_rx_accum, rescue_rx_accum + offset, rescue_rx_accum_len);
+        channel->rx_accum_len = (uint16_t)(channel->rx_accum_len - offset);
+        if (channel->rx_accum_len != 0U)
+            memmove(channel->rx_accum, channel->rx_accum + offset, channel->rx_accum_len);
     }
 }
 
@@ -154,16 +163,27 @@ static void DecodeRescueBuffer(void)
  * @todo  1.提高可读性,将get_protocol_info的第四个参数增加一个float类型buffer
  *        2.添加标志位解码
  */
-static void DecodeVision()
+static void DecodeRescueChannel(Rescue_Control_Channel_s *channel)
 {
-    uint16_t recv_len = vision_usart_instance->recv_len;
+    uint16_t recv_len = channel->usart_instance->recv_len;
     if (recv_len > RESCUE_RX_ACCUM_SIZE)
         return;
-    if (recv_len > RESCUE_RX_ACCUM_SIZE - rescue_rx_accum_len)
-        rescue_rx_accum_len = 0U;
-    memcpy(rescue_rx_accum + rescue_rx_accum_len, vision_usart_instance->recv_buff, recv_len);
-    rescue_rx_accum_len = (uint16_t)(rescue_rx_accum_len + recv_len);
-    DecodeRescueBuffer();
+    if (recv_len > RESCUE_RX_ACCUM_SIZE - channel->rx_accum_len)
+        channel->rx_accum_len = 0U;
+    memcpy(channel->rx_accum + channel->rx_accum_len,
+           channel->usart_instance->recv_buff, recv_len);
+    channel->rx_accum_len = (uint16_t)(channel->rx_accum_len + recv_len);
+    DecodeRescueBuffer(channel);
+}
+
+static void DecodeVision()
+{
+    DecodeRescueChannel(&rescue_uart10_channel);
+}
+
+static void DecodeDebugControl()
+{
+    DecodeRescueChannel(&rescue_uart7_channel);
 }
 
 Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
@@ -173,6 +193,7 @@ Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
     conf.recv_buff_size = RESCUE_RECV_SIZE;
     conf.usart_handle = _handle;
     vision_usart_instance = USARTRegister(&conf);
+    rescue_uart10_channel.usart_instance = vision_usart_instance;
 
     // 为master process注册daemon,用于判断视觉通信是否离线
     Daemon_Init_Config_s daemon_conf = {
@@ -183,6 +204,15 @@ Vision_Recv_s *VisionInit(UART_HandleTypeDef *_handle)
     vision_daemon_instance = DaemonRegister(&daemon_conf);
 
     return &recv_data;
+}
+
+void RescueControlInit(UART_HandleTypeDef *_handle)
+{
+    USART_Init_Config_s conf;
+    conf.module_callback = DecodeDebugControl;
+    conf.recv_buff_size = 1U;
+    conf.usart_handle = _handle;
+    rescue_uart7_channel.usart_instance = USARTRegisterIT(&conf);
 }
 
 /**
@@ -246,32 +276,59 @@ uint8_t RescueSendFrame(uint16_t cmd_id, uint8_t flags, const void *payload, uin
 #endif
 }
 
-uint8_t RescueGetControl(Rescue_Control_s *control)
+static uint8_t RescueControlRead(Rescue_Control_s *control, uint8_t *received)
 {
-    uint8_t received;
+    uint8_t online = 0U;
     uint32_t primask;
-
-    if (control == NULL)
-        return 0U;
 
     primask = __get_PRIMASK();
     __disable_irq();
-    *control = rescue_control;
-    received = rescue_control_received;
+#ifdef VISION_USE_UART
+    const uint32_t now = HAL_GetTick();
+    const uint8_t uart7_online = rescue_uart7_channel.control_received &&
+                                 (uint32_t)(now - rescue_uart7_channel.control_tick) <=
+                                     RESCUE_CONTROL_TIMEOUT_MS;
+    const uint8_t uart10_online = rescue_uart10_channel.control_received &&
+                                  (uint32_t)(now - rescue_uart10_channel.control_tick) <=
+                                      RESCUE_CONTROL_TIMEOUT_MS;
+    if (uart7_online || (!uart10_online && rescue_uart7_channel.control_received))
+    {
+        if (control != NULL)
+            *control = rescue_uart7_channel.control;
+        online = uart7_online;
+    }
+    else if (rescue_uart10_channel.control_received)
+    {
+        if (control != NULL)
+            *control = rescue_uart10_channel.control;
+        online = uart10_online;
+    }
+    else if (control != NULL)
+        memset(control, 0, sizeof(*control));
+    if (received != NULL)
+        *received = (uint8_t)(rescue_uart7_channel.control_received ||
+                              rescue_uart10_channel.control_received);
+#else
+    if (control != NULL)
+        memset(control, 0, sizeof(*control));
+    if (received != NULL)
+        *received = 0U;
+#endif
     __set_PRIMASK(primask);
-    return received;
+    return online;
+}
+
+uint8_t RescueGetControl(Rescue_Control_s *control, uint8_t *received)
+{
+    if (control == NULL)
+        return 0U;
+
+    return RescueControlRead(control, received);
 }
 
 uint8_t RescueControlIsOnline(void)
 {
-    uint8_t online;
-    uint32_t primask = __get_PRIMASK();
-
-    __disable_irq();
-    online = (uint8_t)(rescue_control_received &&
-                       (uint32_t)(HAL_GetTick() - rescue_control_tick) <= 200U);
-    __set_PRIMASK(primask);
-    return online;
+    return RescueControlRead(NULL, NULL);
 }
 
 #ifdef VISION_USE_VCP

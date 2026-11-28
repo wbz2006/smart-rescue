@@ -49,6 +49,9 @@ void RobotCMDInit()
 #endif
 #if defined(VISION_USE_UART) || defined(VISION_USE_VCP)
     VisionInit(&huart10); // 上位机通信串口
+#if defined(AUTO_CONTROL) && defined(VISION_USE_UART)
+    RescueControlInit(&huart7); // 电脑键盘控制,优先于USART10
+#endif
 #endif
 
     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
@@ -129,9 +132,10 @@ static void WheelPIDTestSet()
 #ifdef AUTO_CONTROL
 static void AutoControlSet()
 {
-    uint8_t control_received = RescueGetControl(&host_control);
+    uint8_t control_received;
+    uint8_t control_online = RescueGetControl(&host_control, &control_received);
 
-    if (!RescueControlIsOnline() || !control_received)
+    if (!control_online)
     {
         chassis_cmd_send.vx = 0.0f;
         chassis_cmd_send.vy = 0.0f;
