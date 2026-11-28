@@ -28,6 +28,15 @@
 #define HALF_TRACK_WIDTH (TRACK_WIDTH / 2.0f)   // 半轮距
 #define PERIMETER_WHEEL (RADIUS_WHEEL * 2 * PI) // 轮子周长
 #define MOTOR_DEGREE_PER_MM (REDUCTION_RATIO_WHEEL * 360.0f / PERIMETER_WHEEL)
+#define CHASSIS_HEADING_HOLD_WZ_DEADBAND 0.001f
+#define CHASSIS_HEADING_HOLD_KP 4.0f
+#define CHASSIS_HEADING_HOLD_MAX_WZ 0.4f
+#define CHASSIS_WHEEL_BALANCE_KP 0.2f
+#define CHASSIS_WHEEL_BALANCE_MAX_WZ 0.1f
+#define CHASSIS_WHEEL_BALANCE_DEADBAND_RAD_S 0.05f
+#define CHASSIS_STRAIGHT_MAX_WZ 0.55f
+#define CHASSIS_LINEAR_ACCEL_LIMIT_MM_S2 800.0f
+#define CHASSIS_ANGULAR_ACCEL_LIMIT_RAD_S2 2.5f
 
 
 static Publisher_t *chassis_pub;                    // 用于发布底盘的数据
@@ -43,11 +52,47 @@ static Chassis_Upload_Data_s chassis_feedback_data; // 底盘回传的反馈数�
 #ifdef CHASSIS_DRIVE_DIFFERENTIAL
     static DJIMotorInstance *motor_l, *motor_r;
     static float vt_l,vt_r;
+    static float chassis_wz;
+    static float chassis_wheel_wz;
+    static float chassis_vx_target;
+    static float chassis_wz_target;
+    static uint32_t chassis_command_tick;
     static uint32_t last_left_ecd, last_right_ecd;
     static uint8_t odometry_ecd_initialized;
     static uint32_t odometry_dwt_count;
     static float last_imu_yaw;
     static uint8_t last_imu_ready;
+    static PIDInstance chassis_vx_pid;
+    static PIDInstance chassis_wz_pid;
+    static PIDInstance chassis_heading_pid;
+    static PIDInstance chassis_wheel_balance_pid;
+    static float chassis_heading_target;
+    static uint8_t chassis_heading_hold;
+    static PID_Init_Config_s chassis_vx_pid_config = {
+        .Kp = 0.2f,
+        .Ki = 0.0f,
+        .Kd = 0.0f,
+        .Improve = PID_IMPROVE_NONE,
+        .MaxOut = 150.0f,
+    };
+    static PID_Init_Config_s chassis_wz_pid_config = {
+        .Kp = 0.35f,
+        .Ki = 0.0f,
+        .Kd = 0.0f,
+        .IntegralLimit = 0.8f,
+        .Improve = PID_Trapezoid_Intergral | PID_Integral_Limit | PID_Derivative_On_Measurement,
+        .MaxOut = 0.15f,
+    };
+    static PID_Init_Config_s chassis_heading_pid_config = {
+        .Kp = CHASSIS_HEADING_HOLD_KP,
+        .Improve = PID_IMPROVE_NONE,
+        .MaxOut = CHASSIS_HEADING_HOLD_MAX_WZ,
+    };
+    static PID_Init_Config_s chassis_wheel_balance_pid_config = {
+        .Kp = CHASSIS_WHEEL_BALANCE_KP,
+        .Improve = PID_IMPROVE_NONE,
+        .MaxOut = CHASSIS_WHEEL_BALANCE_MAX_WZ,
+    };
 #endif
 
 /* 私有函数计算的中介变量,设为静态避免参数传递的开销 */
@@ -146,6 +191,12 @@ void ChassisInit()
 
     chassis_sub = SubRegister("chassis_cmd", sizeof(Chassis_Ctrl_Cmd_s));
     chassis_pub = PubRegister("chassis_feed", sizeof(Chassis_Upload_Data_s));
+#ifdef CHASSIS_DRIVE_DIFFERENTIAL
+    PIDInit(&chassis_vx_pid, &chassis_vx_pid_config);
+    PIDInit(&chassis_wz_pid, &chassis_wz_pid_config);
+    PIDInit(&chassis_heading_pid, &chassis_heading_pid_config);
+    PIDInit(&chassis_wheel_balance_pid, &chassis_wheel_balance_pid_config);
+#endif
 }
 
 #define LF_CENTER ((HALF_TRACK_WIDTH + CENTER_GIMBAL_OFFSET_X + HALF_WHEEL_BASE - CENTER_GIMBAL_OFFSET_Y) * DEGREE_2_RAD)
@@ -184,13 +235,13 @@ static void DifferentialCalculate()
 {
     if (chassis_cmd_recv.metric_mode)
     {
-        vt_l = (-chassis_vx + chassis_cmd_recv.wz * HALF_TRACK_WIDTH) * MOTOR_DEGREE_PER_MM;
-        vt_r = (-chassis_vx - chassis_cmd_recv.wz * HALF_TRACK_WIDTH) * MOTOR_DEGREE_PER_MM;
+        vt_l = (-chassis_vx + chassis_wz * HALF_TRACK_WIDTH) * MOTOR_DEGREE_PER_MM;
+        vt_r = (-chassis_vx - chassis_wz * HALF_TRACK_WIDTH) * MOTOR_DEGREE_PER_MM;
     }
     else
     {
-        vt_l = -chassis_vx - chassis_cmd_recv.wz * HALF_TRACK_WIDTH * DEGREE_2_RAD;
-        vt_r = -chassis_vx + chassis_cmd_recv.wz * HALF_TRACK_WIDTH * DEGREE_2_RAD;
+        vt_l = -chassis_vx - chassis_wz * HALF_TRACK_WIDTH * DEGREE_2_RAD;
+        vt_r = -chassis_vx + chassis_wz * HALF_TRACK_WIDTH * DEGREE_2_RAD;
     }
 }
 #endif
@@ -217,7 +268,7 @@ static void ChassisOutput()
  *        对于双板的情况,考虑增加来自底盘板IMU的数据
  *
  */
-static void EstimateSpeed()
+static uint8_t EstimateSpeed()
 {
 #ifdef CHASSIS_DRIVE_DIFFERENTIAL
     const float wheel_circumference_mm = PERIMETER_WHEEL;
@@ -249,7 +300,8 @@ static void EstimateSpeed()
         chassis_feedback_data.right_wheel_speed_mm_s = 0;
         chassis_feedback_data.vx_mm_s = 0;
         chassis_feedback_data.wz_rad_s = 0;
-        return;
+        chassis_wheel_wz = 0;
+        return 0;
     }
 
     if (!odometry_ecd_initialized)
@@ -259,7 +311,8 @@ static void EstimateSpeed()
         last_imu_yaw = imu_yaw;
         last_imu_ready = imu_ready;
         odometry_ecd_initialized = 1;
-        return;
+        chassis_wheel_wz = 0;
+        return 0;
     }
 
     const int32_t left_delta_ecd = (int32_t)(left.total_ecd - last_left_ecd);
@@ -304,6 +357,70 @@ static void EstimateSpeed()
     chassis_feedback_data.right_wheel_speed_mm_s = right_speed_mm_s;
     chassis_feedback_data.vx_mm_s = (left_speed_mm_s + right_speed_mm_s) * 0.5f;
     chassis_feedback_data.wz_rad_s = delta_yaw_rad / sample_dt;
+    chassis_wheel_wz = (right_speed_mm_s - left_speed_mm_s) / ODOM_TRACK_WIDTH_MM;
+    return 1;
+#else
+    return 0;
+#endif
+}
+
+static void ChassisSpeedControl(uint8_t feedback_ready)
+{
+#ifdef CHASSIS_DRIVE_DIFFERENTIAL
+    if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE ||
+        !chassis_cmd_recv.metric_mode || !feedback_ready)
+    {
+        PIDInit(&chassis_vx_pid, &chassis_vx_pid_config);
+        PIDInit(&chassis_wz_pid, &chassis_wz_pid_config);
+        PIDInit(&chassis_heading_pid, &chassis_heading_pid_config);
+        PIDInit(&chassis_wheel_balance_pid, &chassis_wheel_balance_pid_config);
+        chassis_heading_hold = 0U;
+        return;
+    }
+
+    float wz_ref = chassis_wz_target;
+    if (fabsf(wz_ref) <= CHASSIS_HEADING_HOLD_WZ_DEADBAND)
+    {
+        if (!chassis_heading_hold)
+        {
+            chassis_heading_target = chassis_feedback_data.yaw_rad;
+            chassis_heading_hold = 1U;
+            PIDInit(&chassis_heading_pid, &chassis_heading_pid_config);
+        }
+        wz_ref = PIDCalculate(&chassis_heading_pid,
+                              chassis_feedback_data.yaw_rad,
+                              chassis_heading_target);
+        const float wheel_wz_measure =
+            fabsf(chassis_wheel_wz) < CHASSIS_WHEEL_BALANCE_DEADBAND_RAD_S
+                ? 0.0f
+                : chassis_wheel_wz;
+        wz_ref += PIDCalculate(&chassis_wheel_balance_pid, wheel_wz_measure, 0.0f);
+    }
+    else
+    {
+        if (chassis_heading_hold)
+        {
+            chassis_heading_hold = 0U;
+            PIDInit(&chassis_heading_pid, &chassis_heading_pid_config);
+            PIDInit(&chassis_wheel_balance_pid, &chassis_wheel_balance_pid_config);
+        }
+    }
+
+    chassis_vx += PIDCalculate(&chassis_vx_pid,
+                               chassis_feedback_data.vx_mm_s,
+                               chassis_vx_target);
+    chassis_wz = wz_ref + PIDCalculate(&chassis_wz_pid,
+                                       chassis_feedback_data.wz_rad_s,
+                                       wz_ref);
+    if (fabsf(chassis_wz_target) <= CHASSIS_HEADING_HOLD_WZ_DEADBAND)
+    {
+        if (chassis_wz > CHASSIS_STRAIGHT_MAX_WZ)
+            chassis_wz = CHASSIS_STRAIGHT_MAX_WZ;
+        else if (chassis_wz < -CHASSIS_STRAIGHT_MAX_WZ)
+            chassis_wz = -CHASSIS_STRAIGHT_MAX_WZ;
+    }
+#else
+    (void)feedback_ready;
 #endif
 }
 
@@ -311,8 +428,33 @@ static void EstimateSpeed()
 void ChassisTask()
 {
     SubGetMessage(chassis_sub, &chassis_cmd_recv);
+#ifdef CHASSIS_DRIVE_DIFFERENTIAL
+    const uint32_t now = HAL_GetTick();
+    const float command_dt = (float)(uint32_t)(now - chassis_command_tick) * 0.001f;
+    chassis_command_tick = now;
+    if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE || !chassis_cmd_recv.metric_mode)
+    {
+        chassis_vx_target = chassis_cmd_recv.vx;
+        chassis_wz_target = chassis_cmd_recv.wz;
+    }
+    else
+    {
+        const float vx_step = CHASSIS_LINEAR_ACCEL_LIMIT_MM_S2 * command_dt;
+        const float wz_step = CHASSIS_ANGULAR_ACCEL_LIMIT_RAD_S2 * command_dt;
+        const float vx_delta = chassis_cmd_recv.vx - chassis_vx_target;
+        const float wz_delta = chassis_cmd_recv.wz - chassis_wz_target;
+        chassis_vx_target += fabsf(vx_delta) <= vx_step ? vx_delta : copysignf(vx_step, vx_delta);
+        chassis_wz_target += fabsf(wz_delta) <= wz_step ? wz_delta : copysignf(wz_step, wz_delta);
+    }
+    chassis_vx = chassis_vx_target;
+    chassis_vy = chassis_cmd_recv.vy;
+    chassis_wz = chassis_wz_target;
+#else
     chassis_vx = chassis_cmd_recv.vx;
     chassis_vy = chassis_cmd_recv.vy;
+    chassis_wz = chassis_cmd_recv.wz;
+#endif
+    const uint8_t speed_feedback_ready = EstimateSpeed();
     
     if (chassis_cmd_recv.chassis_mode == CHASSIS_ZERO_FORCE)
     { // 如果出现重要模块离线或遥控器设置为急停,让电机停止
@@ -341,6 +483,8 @@ void ChassisTask()
 #endif
     }
 
+    ChassisSpeedControl(speed_feedback_ready);
+
     // 根据控制模式进行正运动学解算,计算底盘输出
 #ifdef CHASSIS_DRIVE_MECANUM
     MecanumCalculate();
@@ -350,7 +494,6 @@ void ChassisTask()
 #endif
 
     ChassisOutput();
-    EstimateSpeed();
     PubPushMessage(chassis_pub, (void *)&chassis_feedback_data);
 
 #ifdef CHASSIS_DRIVE_DIFFERENTIAL
