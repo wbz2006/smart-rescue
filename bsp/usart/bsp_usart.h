@@ -28,6 +28,7 @@ typedef struct
     uint16_t recv_len;                     // 最近一次ReceiveToIdle实际收到的字节数
     UART_HandleTypeDef *usart_handle;      // 实例对应的usart_handle
     usart_module_callback module_callback; // 解析收到的数据的回调函数
+    uint8_t interrupt_rx;                  // 1: 单字节中断接收, 0: DMA空闲接收
 } USARTInstance;
 
 /* usart 初始化配置结构体 */
@@ -44,6 +45,12 @@ typedef struct
  * @param init_config 传入串口初始化结构体
  */
 USARTInstance *USARTRegister(USART_Init_Config_s *init_config);
+
+/**
+ * @brief 注册使用单字节中断接收的串口实例
+ * @param init_config recv_buff_size不使用,缓冲区按1字节接收
+ */
+USARTInstance *USARTRegisterIT(USART_Init_Config_s *init_config);
 
 /**
  * @brief 启动串口服务,需要传入一个usart实例.一般用于lost callback的情况(使用串口的模块daemon)

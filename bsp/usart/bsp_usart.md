@@ -7,9 +7,9 @@
 
 ## 使用说明
 
-若你需要构建新的基于串口的module，首先需要拥有一个`usart_instance`的指针用于操作串口对象。
+若你需要构建新的基于串口的module，首先需要拥有一个`USARTInstance`的指针用于操作串口对象。
 
-需要在串口实例下设定接收的数据包的长度，实例对应的串口硬件（通过`UART_HandleTypeDef`指定，如`&huart1`），解析接收数据对应的回调函数这三个参数。然后，调用`USARTRegister()`并传入配置好的`usart_instance`指针即可。
+使用DMA空闲接收时调用`USARTRegister()`；逐字节接收时调用`USARTRegisterIT()`。两者都通过`module_callback`交付收到的数据。
 
 若要发送数据，调用`USARTSend()`。返回HAL状态，可确认发送是否成功启动。注意buffsize务必小于你创建的buff的大小，否则造成指针越界后果未知。
 

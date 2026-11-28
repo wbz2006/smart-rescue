@@ -27,7 +27,7 @@ static SemaphoreHandle_t print_mutex;                      /* 互斥量，保护
  *
  * 使用 UART7 (921600-8-N-1) 作为打印端口。
  * 该串口已在 MX_UART7_Init() 中由 HAL 初始化，
- * 本模块只发送，不注册 BSP USART 的 DMA 接收服务：UART7 未配置接收 DMA。
+ * USART7 RX由master_process以单字节中断方式接收控制帧。
  */
 void SerialPrintInit(void)
 {
