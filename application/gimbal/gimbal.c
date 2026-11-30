@@ -74,7 +74,7 @@ void GimbalInit()
     Servo_Init_Config_s camera_config = {
         .servo_type = PWM_Servo,
         .servo_id = 1,
-        .initial_angle = CAMERA_ZERO_ANGLE,
+        .initial_angle = 110.0f,
         .pwm_init_config = {
             .htim = &htim2,
             .channel = TIM_CHANNEL_3,

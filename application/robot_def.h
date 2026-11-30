@@ -36,10 +36,10 @@
 #define PITCH_HORIZON_ECD 3412      // 云台处于水平位置时编码器值,若对云台有机械改动需要修改
 #define PITCH_MAX_ANGLE 0           // 云台竖直方向最大角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 #define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
-#define CAMERA_PITCH_MIN_DEG 45U
-#define CAMERA_PITCH_MAX_DEG 110U
-#define CAMERA_ZERO_ANGLE 110U
-#define CAMERA_LOAD_ANGLE 45U
+#define CAMERA_PITCH_MIN_DEG 0U
+#define CAMERA_PITCH_MAX_DEG 180U
+#define CAMERA_ZERO_ANGLE 180U
+#define CAMERA_LOAD_ANGLE 0U
 
 // 机器人底盘修改的参数,单位为mm(毫米)
 #define WHEEL_BASE 350              // 纵向轴距(前进后退方向)
