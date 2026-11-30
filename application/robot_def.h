@@ -23,19 +23,12 @@
 // Select the command source. Keep only one input mode enabled for a build.
 #define AUTO_CONTROL
 // #define REMOTE_CONTROL
-// One-shot, low-speed wheel PID bench test; keep disabled for normal operation.
-// #define WHEEL_PID_TEST_MODE
 
 //#define VISION_USE_VCP  // 使用虚拟串口发送视觉数据
 #define VISION_USE_UART // 使用串口发送视觉数据
 
 /* 机器人重要参数定义,注意根据不同机器人进行修改,浮点数需要以.0或f结尾,无符号以u结尾 */
 // 云台参数
-#define YAW_CHASSIS_ALIGN_ECD 2711  // 云台和底盘对齐指向相同方向时的电机编码器值,若对云台有机械改动需要修改
-#define YAW_ECD_GREATER_THAN_4096 0 // ALIGN_ECD值是否大于4096,是为1,否为0;用于计算云台偏转角度
-#define PITCH_HORIZON_ECD 3412      // 云台处于水平位置时编码器值,若对云台有机械改动需要修改
-#define PITCH_MAX_ANGLE 0           // 云台竖直方向最大角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
-#define PITCH_MIN_ANGLE 0           // 云台竖直方向最小角度 (注意反馈如果是陀螺仪，则填写陀螺仪的角度)
 #define CAMERA_PITCH_MIN_DEG 0U
 #define CAMERA_PITCH_MAX_DEG 180U
 #define CAMERA_ZERO_ANGLE 180U
@@ -75,14 +68,6 @@ typedef enum
     DANGER,
 } Robot_Status_e;
 
-// 应用状态
-typedef enum
-{
-    APP_OFFLINE = 0,
-    APP_ONLINE,
-    APP_ERROR,
-} App_Status_e;
-
 // 底盘模式设置
 /**
  * @brief 后续考虑修改为云台跟随底盘,而不是让底盘去追云台,云台的惯量比底盘小.
@@ -102,11 +87,10 @@ typedef enum
     CLAW_RELEASE,
 } claw_mode_e;
 
-typedef enum
+enum
 {
-    CAMERA_ZERO_POS = 0,
-    CAMERA_LOAD,
-} camera_pos_e;
+    CAMERA_LOAD = 1,
+};
 
 /* ----------------CMD应用发布的控制数据,应当由gimbal/chassis/shoot订阅---------------- */
 /**
@@ -152,13 +136,6 @@ typedef struct
     uint32_t timestamp_ms;         // 轮反馈快照时间,沿用上行协议的时间戳字段
     INS_Feedback_s imu;            // 与轮反馈一起采集,仅用于板内消息
 } Chassis_Upload_Data_s;
-
-
-typedef struct
-{
-    uint8_t abc;
-} Gimbal_Upload_Data_s;
-
 #pragma pack() // 开启字节对齐,结束前面的#pragma pack(1)
 
 #endif // !ROBOT_DEF_H

@@ -14,10 +14,6 @@
 #include "bsp_log.h"
 #include <string.h>
 
-// 私有宏,自动将编码器转换成角度值
-#define YAW_ALIGN_ANGLE (YAW_CHASSIS_ALIGN_ECD * ECD_ANGLE_COEF_DJI) // 对齐时的角度,0-360
-#define PTICH_HORIZON_ANGLE (PITCH_HORIZON_ECD * ECD_ANGLE_COEF_DJI) // pitch水平时电机的角度,0-360
-
 /* cmd应用包含的模块实例指针和交互信息存储*/
 
 static Publisher_t *chassis_cmd_pub;   // 底盘控制消息发布者
@@ -31,11 +27,9 @@ static RC_ctrl_t *rc_data;              // 遥控器数据,初始化时返回
 // 反馈结构体
 
 static Publisher_t *gimbal_cmd_pub;            // 云台控制消息发布者
-static Subscriber_t *gimbal_feed_sub;          // 云台反馈信息订阅者
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_send = {
     .camera_pitch_deg = CAMERA_ZERO_ANGLE,
 };                                               // 传递给云台的控制信息
-static Gimbal_Upload_Data_s gimbal_fetch_data; // 从云台获取的反馈信息
 
 static Robot_Status_e robot_state; // 机器人整体工作状态
 
@@ -55,7 +49,6 @@ void RobotCMDInit()
 #endif
 
     gimbal_cmd_pub = PubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
-    gimbal_feed_sub = SubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
 
     chassis_cmd_pub = PubRegister("chassis_cmd", sizeof(Chassis_Ctrl_Cmd_s));
     chassis_feed_sub = SubRegister("chassis_feed", sizeof(Chassis_Upload_Data_s));
@@ -188,7 +181,6 @@ static void EmergencyHandler()
 void RobotCMDTask()
 {
     SubGetMessage(chassis_feed_sub, (void *)&chassis_fetch_data);
-    SubGetMessage(gimbal_feed_sub, &gimbal_fetch_data);
 
 #ifdef WHEEL_PID_TEST_MODE
     WheelPIDTestSet();

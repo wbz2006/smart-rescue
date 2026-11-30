@@ -9,9 +9,7 @@
 static attitude_t *gimba_IMU_data; // 云台IMU数据
 static ServoInstance *right_claw , *left_claw,  *camera;
 
-static Publisher_t *gimbal_pub;                   // 云台应用消息发布者(云台反馈给cmd)
 static Subscriber_t *gimbal_sub;                  // cmd控制消息订阅者
-static Gimbal_Upload_Data_s gimbal_feedback_data; // 回传给cmd的云台状态信息
 static Gimbal_Ctrl_Cmd_s gimbal_cmd_recv = {
     .camera_pitch_deg = CAMERA_ZERO_ANGLE,
 }; // 来自cmd的控制信息
@@ -85,7 +83,6 @@ void GimbalInit()
     left_claw = ServoInit(&left_claw_config);
     camera = ServoInit(&camera_config);
 
-    gimbal_pub = PubRegister("gimbal_feed", sizeof(Gimbal_Upload_Data_s));
     gimbal_sub = SubRegister("gimbal_cmd", sizeof(Gimbal_Ctrl_Cmd_s));
 }
 
@@ -104,5 +101,4 @@ void GimbalTask()
         last_camera_pitch_deg = gimbal_cmd_recv.camera_pitch_deg;
     }
     
-    PubPushMessage(gimbal_pub, (void *)&gimbal_feedback_data);
 }
